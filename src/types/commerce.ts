@@ -31,6 +31,11 @@ export interface Order {
   tracking_url: string;
   carrier: string;
   created_at: string;
+  paid_at: string | null;
+  stripe_payment_intent_id: string | null;
+  stripe_invoice_id: string | null;
+  hosted_invoice_url: string | null;
+  invoice_pdf_url: string | null;
   shipping_details: {
     name?: string;
     address?: {

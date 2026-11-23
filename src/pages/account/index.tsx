@@ -638,6 +638,32 @@ function OrderList(
               Track shipment ↗
             </a>
           )}
+          {order.payment_status === "paid" && (
+            <div className="mt-4 flex flex-wrap gap-4 text-xs">
+              {order.hosted_invoice_url &&
+                /^https:\/\//i.test(order.hosted_invoice_url) && (
+                <a
+                  className="font-semibold underline"
+                  href={order.hosted_invoice_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  View invoice ↗
+                </a>
+              )}
+              {order.invoice_pdf_url &&
+                /^https:\/\//i.test(order.invoice_pdf_url) && (
+                <a
+                  className="font-semibold underline"
+                  href={order.invoice_pdf_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Download invoice PDF ↗
+                </a>
+              )}
+            </div>
+          )}
           {order.payment_status === "pending" && (
             <button
               className={buttonClass}

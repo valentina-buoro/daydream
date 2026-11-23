@@ -150,6 +150,7 @@ export async function handleCommerce(req: Request): Promise<Response> {
         client_reference_id: order.id,
         "payment_method_types[0]": "card",
         "shipping_address_collection[allowed_countries][0]": "CA",
+        "invoice_creation[enabled]": "true",
       });
       order.items.forEach(
         (

@@ -114,6 +114,7 @@ Deno.test("commerce authorizes customers and freezes server-side prices for chec
           stripeBody.get("line_items[0][price_data][unit_amount]") === "3600",
         );
         assert(stripeBody.get("line_items[0][quantity]") === "10");
+        assert(stripeBody.get("invoice_creation[enabled]") === "true");
         assert(
           stripeBody.get("success_url") ===
             "https://app.example.com/account/orders?checkout=success",

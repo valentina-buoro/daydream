@@ -37,6 +37,18 @@ export default function CommerceAdmin() {
       active = false;
     };
   }, []);
+  useEffect(() => {
+    if (tab !== "orders") return;
+    const interval = window.setInterval(() => {
+      if (document.hidden) return;
+      void commerce<{ orders: Order[] }>({ action: "admin-orders" }).then(
+        ({ orders }) => setOrders(orders),
+      ).catch(() => {
+        // Keep the current order list; the manual refresh reports errors.
+      });
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [tab]);
   async function save(body: Record<string, unknown>) {
     setBusy(true);
     setError("");
@@ -99,10 +111,37 @@ export default function CommerceAdmin() {
       {notice && <p role="status" className="mb-4 text-sm">{notice}</p>}
       {tab === "orders" && (
         <div className="space-y-5">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl bg-[#ecfccb]/70 p-4">
+              <span className="text-xs">Paid orders</span>
+              <strong className="mt-2 block text-2xl">
+                {orders.filter((order) => order.payment_status === "paid").length}
+              </strong>
+            </div>
+            <div className="rounded-2xl bg-[#ffedd5]/70 p-4">
+              <span className="text-xs">Awaiting payment</span>
+              <strong className="mt-2 block text-2xl">
+                {orders.filter((order) => order.payment_status === "pending").length}
+              </strong>
+            </div>
+            <div className="rounded-2xl bg-[#cffafe]/70 p-4">
+              <span className="text-xs">Paid revenue</span>
+              <strong className="mt-2 block text-2xl">
+                {money(
+                  orders.filter((order) => order.payment_status === "paid")
+                    .reduce((total, order) => total + order.total_cents, 0),
+                )}
+              </strong>
+            </div>
+          </div>
           {!orders.length && <p className="text-sm">No orders yet.</p>}
           {orders.map((order) => (
             <form
-              className="rounded-2xl border border-white/30 bg-white/25 p-5"
+              className={`rounded-2xl border p-5 ${
+                order.payment_status === "paid"
+                  ? "border-[#84cc16]/40 bg-[#ecfccb]/25"
+                  : "border-white/30 bg-white/25"
+              }`}
               key={order.id}
               onSubmit={(event) => {
                 event.preventDefault();
@@ -128,24 +167,72 @@ export default function CommerceAdmin() {
                     {order.payment_status}
                   </p>
                 </div>
-                <small>
-                  {new Date(order.created_at).toLocaleDateString("en-CA")}
-                </small>
+                <div className="text-right">
+                  <span
+                    className={`rounded-full px-3 py-1 text-[10px] font-semibold uppercase ${
+                      order.payment_status === "paid"
+                        ? "bg-[#84cc16]/20 text-[#3f6212]"
+                        : "bg-[#fed7aa]/60"
+                    }`}
+                  >
+                    {order.payment_status}
+                  </span>
+                  <small className="mt-2 block">
+                    {new Date(
+                      order.paid_at || order.created_at,
+                    ).toLocaleDateString("en-CA")}
+                  </small>
+                </div>
               </div>
               <ul className="mb-4 text-xs leading-6">
                 {order.items.map((item) => (
-                  <li key={item.product_id}>{item.quantity} × {item.name}</li>
+                  <li
+                    className="flex justify-between gap-3"
+                    key={item.product_id}
+                  >
+                    <span>{item.quantity} × {item.name}</span>
+                    <span>{money(item.quantity * item.price_cents)}</span>
+                  </li>
                 ))}
               </ul>
               {order.shipping_details && (
                 <address className="mb-4 text-xs leading-6 not-italic">
-                  <strong>Ship to:</strong>
+                  <strong>Ship to:</strong>{" "}
                   {order.shipping_details.name}
                   <br />
                   {Object.values(order.shipping_details.address || {}).filter(
                     Boolean,
                   ).join(", ")}
                 </address>
+              )}
+              {order.payment_status === "paid" && (
+                <div className="mb-4 flex flex-wrap gap-4 text-xs">
+                  {order.stripe_payment_intent_id && (
+                    <span>Payment: {order.stripe_payment_intent_id}</span>
+                  )}
+                  {order.hosted_invoice_url &&
+                    /^https:\/\//i.test(order.hosted_invoice_url) && (
+                    <a
+                      className="font-semibold underline"
+                      href={order.hosted_invoice_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View invoice ↗
+                    </a>
+                  )}
+                  {order.invoice_pdf_url &&
+                    /^https:\/\//i.test(order.invoice_pdf_url) && (
+                    <a
+                      className="font-semibold underline"
+                      href={order.invoice_pdf_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Download PDF ↗
+                    </a>
+                  )}
+                </div>
               )}
               <fieldset
                 disabled={busy || order.payment_status !== "paid"}
