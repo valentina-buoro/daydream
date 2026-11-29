@@ -164,7 +164,11 @@ async function deliverInvoice(
   order: PaidOrder,
   company: string,
   recipient: "customer" | "admin",
+  recipientEmails: string[],
 ) {
+  if (!recipientEmails.length) {
+    throw new Error("Invoice recipient email is missing");
+  }
   const { data: reserved, error: reserveError } = await db.rpc(
     "reserve_order_invoice_delivery",
     { paid_order_id: order.id, delivery_recipient: recipient },
@@ -182,11 +186,7 @@ async function deliverInvoice(
       },
       body: JSON.stringify({
         from: requiredEnv("EMAIL_FROM"),
-        to: [
-          recipient === "admin"
-            ? requiredEnv("ADMIN_EMAIL")
-            : customerEmail(order),
-        ],
+        to: recipientEmails,
         subject: email.subject,
         html: email.html,
         text: email.text,
@@ -222,9 +222,32 @@ async function deliverOrderInvoices(
     "customer_profiles",
   ).select("company").eq("user_id", order.user_id).maybeSingle();
   if (profileError) throw profileError;
+  const { data: admins, error: adminError } = await db.rpc(
+    "get_portal_admin_emails",
+  );
+  if (adminError) throw adminError;
+  const adminEmails = (admins || [])
+    .map((admin: { email?: string }) => admin.email?.trim().toLowerCase())
+    .filter((email: string | undefined): email is string => Boolean(email));
+  if (!adminEmails.length) {
+    const fallback = Deno.env.get("ADMIN_EMAIL")?.trim().toLowerCase();
+    if (fallback) adminEmails.push(fallback);
+  }
   const deliveries = await Promise.allSettled([
-    deliverInvoice(db, order as PaidOrder, profile?.company || "", "customer"),
-    deliverInvoice(db, order as PaidOrder, profile?.company || "", "admin"),
+    deliverInvoice(
+      db,
+      order as PaidOrder,
+      profile?.company || "",
+      "customer",
+      [customerEmail(order as PaidOrder)],
+    ),
+    deliverInvoice(
+      db,
+      order as PaidOrder,
+      profile?.company || "",
+      "admin",
+      adminEmails,
+    ),
   ]);
   const failed = deliveries.find(
     (result): result is PromiseRejectedResult => result.status === "rejected",

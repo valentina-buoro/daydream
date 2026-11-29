@@ -4,10 +4,12 @@ import FormField from "./form_field";
 import OptionCards from "./option_cards";
 import StepHeader from "./step_header";
 import { submitWholesaleApplication } from "../../../supabase/applications";
-import type {WholesaleApplicationForm, WholesaleApplicationStatus} from "../../types/enquiry_types"
+import {
+  CANADIAN_REGIONS,
+  type WholesaleApplicationForm,
+  type WholesaleApplicationStatus,
+} from "../../types/enquiry_types";
 import "./styles.css";
-
-
 
 const businessTypes = [
   { value: "coffee-shop", label: "Coffee shop", icon: "☕" },
@@ -35,15 +37,11 @@ const initialForm = {
   lastName: "",
   email: "",
   phone: "",
-
 };
-
-
-
 
 export default function WholesaleFlow({ onBack }: any) {
   const [step, setStep] = useState(1);
-  const [form, setForm] = useState <WholesaleApplicationForm>(initialForm);
+  const [form, setForm] = useState<WholesaleApplicationForm>(initialForm);
   const [status, setStatus] = useState<WholesaleApplicationStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -51,14 +49,12 @@ export default function WholesaleFlow({ onBack }: any) {
   const update = (field: any, value: any) =>
     setForm((current) => ({ ...current, [field]: value }));
 
-  const canContinueStep1 =
-    form.businessName &&
+  const canContinueStep1 = form.businessName &&
     form.businessType &&
     Number(form.locationCount) > 0 &&
     form.region;
   const canContinueStep2 = true;
-  const canSubmit =
-    String(form.monthlyCaseVolume).trim() !== "" &&
+  const canSubmit = String(form.monthlyCaseVolume).trim() !== "" &&
     Number(form.monthlyCaseVolume) >= 0 &&
     form.firstName &&
     form.lastName &&
@@ -135,12 +131,21 @@ export default function WholesaleFlow({ onBack }: any) {
                     onChange={(e) => update("locationCount", e.target.value)}
                   />
                 </FormField>
-                <FormField label="Region / Province / State">
-                  <input
+                <FormField label="Province / Territory">
+                  <select
                     value={form.region}
                     onChange={(e) => update("region", e.target.value)}
-                    placeholder="Ontario"
-                  />
+                    required
+                  >
+                    <option value="" disabled>
+                      Select a province or territory
+                    </option>
+                    {CANADIAN_REGIONS.map((region) => (
+                      <option key={region} value={region}>
+                        {region}
+                      </option>
+                    ))}
+                  </select>
                 </FormField>
               </div>
 
@@ -301,7 +306,8 @@ function WholesaleResult({ status, name, onBack }: any) {
           <h1>Your request has been received.</h1>
           <p>
             Our team will review your request and help find the best option for
-            your expected order volume. If approved, you'll receive a link to create your password.
+            your expected order volume. If approved, you'll receive a link to
+            create your password.
           </p>
           <button className="secondary-btn wide" onClick={onBack}>
             Back to Daydream
@@ -339,8 +345,8 @@ function WholesaleResult({ status, name, onBack }: any) {
         <h1>You're on the list, {name}.</h1>
         <p>
           We'll review your business and follow up within 1–2 business days. If
-          approved, we'll email you an invitation to create your password and activate your wholesale
-          account.
+          approved, we'll email you an invitation to create your password and
+          activate your wholesale account.
         </p>
         <div className="benefit-row">
           <span>Wholesale pricing</span>

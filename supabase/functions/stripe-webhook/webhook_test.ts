@@ -31,7 +31,7 @@ Deno.test("paid Stripe checkouts update orders and deliver invoices", async (t) 
       SUPABASE_SERVICE_ROLE_KEY: "service",
       RESEND_API_KEY: "re_test",
       EMAIL_FROM: "orders@daydream.example",
-      ADMIN_EMAIL: "admin@daydream.example",
+      ADMIN_EMAIL: "fallback@daydream.example",
     })
   ) Deno.env.set(key, value);
 
@@ -98,6 +98,9 @@ Deno.test("paid Stripe checkouts update orders and deliver invoices", async (t) 
     }
     if (url.includes("/rpc/reserve_order_invoice_delivery")) {
       return json(reservable);
+    }
+    if (url.includes("/rpc/get_portal_admin_emails")) {
+      return json([{ email: "admin-account@daydream.example" }]);
     }
     if (url.includes("/rest/v1/orders") && request.method === "GET") {
       return json(order);
@@ -176,7 +179,14 @@ Deno.test("paid Stripe checkouts update orders and deliver invoices", async (t) 
         invoiceEmails.some((email) => email.to === "customer@example.com"),
       );
       assert(
-        invoiceEmails.some((email) => email.to === "admin@daydream.example"),
+        invoiceEmails.some((email) =>
+          email.to === "admin-account@daydream.example"
+        ),
+      );
+      assert(
+        !invoiceEmails.some((email) =>
+          email.to === "fallback@daydream.example"
+        ),
       );
       assert(
         invoiceEmails.every((email) => email.html.includes("Peach Daydream")),
