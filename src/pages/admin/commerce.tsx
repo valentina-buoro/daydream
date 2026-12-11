@@ -111,7 +111,7 @@ export default function CommerceAdmin() {
       {notice && <p role="status" className="mb-4 text-sm">{notice}</p>}
       {tab === "orders" && (
         <div className="space-y-5">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-2xl bg-[#ecfccb]/70 p-4">
               <span className="text-xs">Paid orders</span>
               <strong className="mt-2 block text-2xl">
@@ -122,6 +122,12 @@ export default function CommerceAdmin() {
               <span className="text-xs">Awaiting payment</span>
               <strong className="mt-2 block text-2xl">
                 {orders.filter((order) => order.payment_status === "pending").length}
+              </strong>
+            </div>
+            <div className="rounded-2xl bg-[#fef3c7]/70 p-4">
+              <span className="text-xs">Shipping quotes needed</span>
+              <strong className="mt-2 block text-2xl">
+                {orders.filter((order) => order.payment_status === "quote_required").length}
               </strong>
             </div>
             <div className="rounded-2xl bg-[#cffafe]/70 p-4">
@@ -146,6 +152,14 @@ export default function CommerceAdmin() {
               onSubmit={(event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
+                if (order.payment_status === "quote_required") {
+                  void save({
+                    action: "send-shipping-quote",
+                    id: order.id,
+                    shipping_fee_cents: Math.round(Number(form.get("shipping_fee")) * 100),
+                  });
+                  return;
+                }
                 void save({
                   action: "fulfill",
                   id: order.id,
@@ -163,7 +177,7 @@ export default function CommerceAdmin() {
                     {order.customers?.email}
                   </h3>
                   <p className="mt-2 text-xs">
-                    {order.cases} cases · {money(order.total_cents)} CAD ·{" "}
+                    {order.cases} cases · {order.payment_status === "quote_required" ? "custom total pending" : `${money(order.total_cents)} CAD`} ·{" "}
                     {order.payment_status}
                   </p>
                 </div>
@@ -195,6 +209,21 @@ export default function CommerceAdmin() {
                   </li>
                 ))}
               </ul>
+              <div className="mb-4 border-y border-white/40 py-3 text-xs leading-6">
+                <div className="flex justify-between gap-3">
+                  <span>Drinks subtotal</span>
+                  <span>{money(order.subtotal_cents ?? order.total_cents)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span>Shipping</span>
+                  <span>{order.shipping_fee_cents === null ? "Custom quote needed" : money(order.shipping_fee_cents)}</span>
+                </div>
+                {order.payment_status !== "quote_required" && (
+                  <div className="flex justify-between gap-3 font-semibold">
+                    <span>Total</span><span>{money(order.total_cents)}</span>
+                  </div>
+                )}
+              </div>
               {order.shipping_details && (
                 <address className="mb-4 text-xs leading-6 not-italic">
                   <strong>Ship to:</strong>{" "}
@@ -232,6 +261,47 @@ export default function CommerceAdmin() {
                       Download PDF ↗
                     </a>
                   )}
+                </div>
+              )}
+              {order.payment_status === "quote_required" && (
+                <div
+                  className="mb-4 rounded-xl border border-[#f59e0b]/30 bg-[#fef3c7]/50 p-4"
+                >
+                  <p className="mb-3 text-xs leading-5">
+                    Enter the custom delivery fee. The customer will receive the full total and a secure Stripe payment link by email.
+                  </p>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="grid gap-2 text-xs">
+                      Shipping fee (CAD)
+                      <input
+                        className={field}
+                        name="shipping_fee"
+                        type="number"
+                        min="0.01"
+                        max="10000"
+                        step="0.01"
+                        required
+                      />
+                    </label>
+                    <button type="submit" disabled={busy} className={button}>Email payment link</button>
+                  </div>
+                </div>
+              )}
+              {order.shipping_zone === "custom" && order.payment_status === "pending" && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#cffafe]/60 p-3 text-xs">
+                  <span>Custom shipping quote sent. The order is awaiting payment.</span>
+                  <button
+                    type="button"
+                    disabled={busy || order.shipping_fee_cents === null}
+                    className="font-semibold underline"
+                    onClick={() => void save({
+                      action: "send-shipping-quote",
+                      id: order.id,
+                      shipping_fee_cents: order.shipping_fee_cents,
+                    })}
+                  >
+                    Resend payment link
+                  </button>
                 </div>
               )}
               <fieldset

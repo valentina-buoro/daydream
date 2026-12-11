@@ -3,7 +3,12 @@ import type { FormEvent } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { commerce, getClient } from "../../lib/portal";
 import { money } from "../../types/commerce";
-import type { DashboardData, Order, Profile } from "../../types/commerce";
+import type {
+  DashboardData,
+  Order,
+  Profile,
+  ShippingDetails,
+} from "../../types/commerce";
 
 const inputClass =
   "mt-2 block w-full rounded-xl border border-[#0891b2]/15 bg-white/70 px-4 py-3 text-sm outline-none focus:border-[#0891b2] focus:ring-2 focus:ring-[#0891b2]/10";
@@ -12,6 +17,20 @@ const buttonClass =
 const panelClass =
   "rounded-3xl border border-white/60 bg-white/55 p-6 shadow-[0_12px_40px_#164e6308] backdrop-blur-xl sm:p-8";
 const stages = ["received", "processing", "shipped", "delivered"] as const;
+const gtaMunicipalities = [
+  "Ajax", "Aurora", "Brampton", "Brock", "Burlington", "Caledon",
+  "Clarington", "East Gwillimbury", "Georgina", "Halton Hills", "King",
+  "Markham", "Milton", "Mississauga", "Newmarket", "Oakville", "Oshawa",
+  "Pickering", "Richmond Hill", "Scugog", "Uxbridge", "Vaughan", "Whitby",
+  "Whitchurch-Stouffville",
+];
+const provinces = [
+  ["AB", "Alberta"], ["BC", "British Columbia"], ["MB", "Manitoba"],
+  ["NB", "New Brunswick"], ["NL", "Newfoundland and Labrador"],
+  ["NS", "Nova Scotia"], ["NT", "Northwest Territories"],
+  ["NU", "Nunavut"], ["ON", "Ontario"], ["PE", "Prince Edward Island"],
+  ["QC", "Quebec"], ["SK", "Saskatchewan"], ["YT", "Yukon"],
+] as const;
 function errorText(error: unknown) {
   return error instanceof Error
     ? error.message
@@ -32,6 +51,19 @@ export default function Account() {
   const [refreshing, setRefreshing] = useState(false);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [checkingOut, setCheckingOut] = useState(false);
+  const [checkoutNotice, setCheckoutNotice] = useState("");
+  const [serviceArea, setServiceArea] = useState<"toronto" | "gta" | "outside">("toronto");
+  const [shipping, setShipping] = useState<ShippingDetails>({
+    name: "",
+    address: {
+      line1: "",
+      line2: "",
+      city: "Toronto",
+      state: "ON",
+      postal_code: "",
+      country: "CA",
+    },
+  });
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -76,6 +108,17 @@ export default function Account() {
     (sum, p) => sum + p.price_cents * cart[p.id],
     0,
   );
+  const estimatedShipping = serviceArea === "toronto"
+    ? 2000
+    : serviceArea === "gta"
+    ? 4000
+    : null;
+  function updateAddress(field: keyof ShippingDetails["address"], value: string) {
+    setShipping((current) => ({
+      ...current,
+      address: { ...current.address, [field]: value },
+    }));
+  }
   async function checkout(order?: Order) {
     if (checkingOut) return;
     setCheckingOut(true);
@@ -87,7 +130,12 @@ export default function Account() {
           quantity: i.quantity,
         }))
         : cartItems.map((p) => ({ product_id: p.id, quantity: cart[p.id] }));
-      const fingerprint = JSON.stringify(items);
+      const shippingDetails = order?.shipping_details || {
+        ...shipping,
+        name: shipping.name || data?.profile.full_name || "",
+      };
+      if (!shippingDetails) throw new Error("A shipping address is required.");
+      const fingerprint = JSON.stringify({ items, shipping: shippingDetails });
       const storageKey = `daydream-checkout:${data?.profile.email}`;
       let requestKey = order?.checkout_key;
       if (!requestKey) {
@@ -109,11 +157,29 @@ export default function Account() {
           /* Checkout can continue without persisted retries. */
         }
       }
-      const result = await commerce<{ url: string }>({
+      const result = await commerce<{
+        url?: string;
+        order_id: string;
+        quote_required?: boolean;
+      }>({
         action: "checkout",
         request_key: requestKey,
         cart: items,
+        shipping: shippingDetails,
       });
+      if (result.quote_required) {
+        try {
+          sessionStorage.removeItem(storageKey);
+        } catch { /* Storage is optional. */ }
+        setCart({});
+        setCheckoutNotice(
+          "Your order has been submitted for a custom delivery quote. We’ll email your shipping total and secure Stripe payment link.",
+        );
+        await load();
+        setCheckingOut(false);
+        return;
+      }
+      if (!result.url) throw new Error("Payment link was not created.");
       const url = new URL(result.url);
       if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com") {
         throw new Error("Unexpected checkout address.");
@@ -375,7 +441,14 @@ export default function Account() {
                         </p>
                       )}
                     </div>
-                    <aside className={`${panelClass} h-fit xl:sticky xl:top-6`}>
+                    <form
+                      className={`${panelClass} h-fit xl:sticky xl:top-6`}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        setCheckoutNotice("");
+                        void checkout();
+                      }}
+                    >
                       <p className="text-[10px] tracking-[0.2em]">
                         YOUR CASE ORDER
                       </p>
@@ -424,24 +497,136 @@ export default function Account() {
                             }}
                           />
                         </div>
-                        <p className="my-4 text-[10px] leading-5 text-[#5f777b]">
-                          Shipping address collected at checkout. No shipping
-                          fee or tax is currently configured.
-                        </p>
+                        <fieldset className="mt-5 space-y-3 border-t border-[#0891b2]/15 pt-5">
+                          <legend className="mb-2 text-xs font-semibold">Shipping address</legend>
+                          <label className="block text-[10px] font-medium">
+                            Delivery area
+                            <select
+                              className={inputClass}
+                              value={serviceArea}
+                              onChange={(event) => {
+                                const area = event.target.value as typeof serviceArea;
+                                setServiceArea(area);
+                                setShipping((current) => ({
+                                  ...current,
+                                  address: {
+                                    ...current.address,
+                                    city: area === "toronto" ? "Toronto" : area === "gta" ? gtaMunicipalities[0] : "",
+                                    state: "ON",
+                                  },
+                                }));
+                              }}
+                            >
+                              <option value="toronto">Toronto · $20 delivery</option>
+                              <option value="gta">Elsewhere in the GTA · $40 delivery</option>
+                              <option value="outside">Outside the GTA · custom quote</option>
+                            </select>
+                          </label>
+                          <label className="block text-[10px] font-medium">
+                            Recipient name
+                            <input
+                              className={inputClass}
+                              value={shipping.name || data?.profile.full_name || ""}
+                              onChange={(event) => setShipping((current) => ({ ...current, name: event.target.value }))}
+                              maxLength={120}
+                              required
+                            />
+                          </label>
+                          <label className="block text-[10px] font-medium">
+                            Street address
+                            <input
+                              className={inputClass}
+                              value={shipping.address.line1}
+                              onChange={(event) => updateAddress("line1", event.target.value)}
+                              maxLength={200}
+                              autoComplete="shipping address-line1"
+                              required
+                            />
+                          </label>
+                          <label className="block text-[10px] font-medium">
+                            Unit / suite <span className="font-normal text-[#5f777b]">(optional)</span>
+                            <input
+                              className={inputClass}
+                              value={shipping.address.line2}
+                              onChange={(event) => updateAddress("line2", event.target.value)}
+                              maxLength={200}
+                              autoComplete="shipping address-line2"
+                            />
+                          </label>
+                          <div className="grid grid-cols-2 gap-3">
+                            <label className="block text-[10px] font-medium">
+                              City
+                              {serviceArea === "gta" ? (
+                                <select
+                                  className={inputClass}
+                                  value={shipping.address.city}
+                                  onChange={(event) => updateAddress("city", event.target.value)}
+                                  required
+                                >
+                                  {gtaMunicipalities.map((city) => <option key={city}>{city}</option>)}
+                                </select>
+                              ) : (
+                                <input
+                                  className={inputClass}
+                                  value={shipping.address.city}
+                                  onChange={(event) => updateAddress("city", event.target.value)}
+                                  readOnly={serviceArea === "toronto"}
+                                  maxLength={120}
+                                  required
+                                />
+                              )}
+                            </label>
+                            <label className="block text-[10px] font-medium">
+                              Province
+                              <select
+                                className={inputClass}
+                                value={shipping.address.state}
+                                onChange={(event) => updateAddress("state", event.target.value)}
+                                disabled={serviceArea !== "outside"}
+                              >
+                                {provinces.map(([code, name]) => <option value={code} key={code}>{name}</option>)}
+                              </select>
+                            </label>
+                          </div>
+                          <label className="block text-[10px] font-medium">
+                            Postal code
+                            <input
+                              className={inputClass}
+                              value={shipping.address.postal_code}
+                              onChange={(event) => updateAddress("postal_code", event.target.value.toUpperCase())}
+                              pattern="[A-Za-z][0-9][A-Za-z][ -]?[0-9][A-Za-z][0-9]"
+                              placeholder="A1A 1A1"
+                              maxLength={7}
+                              autoComplete="shipping postal-code"
+                              required
+                            />
+                          </label>
+                        </fieldset>
+                        <div className="my-5 space-y-2 border-y border-[#0891b2]/15 py-4 text-xs">
+                          <div className="flex justify-between"><span>Drinks subtotal</span><span>{money(total)}</span></div>
+                          <div className="flex justify-between"><span>Shipping</span><span>{estimatedShipping === null ? "Custom quote" : money(estimatedShipping)}</span></div>
+                          <div className="flex justify-between text-sm font-semibold"><span>Total</span><span>{estimatedShipping === null ? "Quote required" : `${money(total + estimatedShipping)} CAD`}</span></div>
+                        </div>
+                        {serviceArea === "outside" && (
+                          <p className="mb-4 rounded-xl bg-[#ffedd5] p-3 text-[10px] leading-5 text-[#9a3412]">
+                            Outside-GTA delivery requires a custom quote. Submit the order and we’ll email the final shipping amount with a secure Stripe payment link.
+                          </p>
+                        )}
+                        {checkoutNotice && <p role="status" className="mb-4 rounded-xl bg-[#cffafe] p-3 text-xs leading-5">{checkoutNotice}</p>}
                         <button
+                          type="submit"
                           className={`${buttonClass} w-full`}
                           disabled={caseCount < 10 || checkingOut}
-                          onClick={() => void checkout()}
                         >
                           {checkingOut
-                            ? "Opening Stripe…"
-                            : "Continue to Stripe →"}
+                            ? serviceArea === "outside" ? "Submitting…" : "Opening Stripe…"
+                            : serviceArea === "outside" ? "Request shipping quote →" : "Continue to Stripe →"}
                         </button>
                         <p className="mt-3 text-center text-[10px] text-[#5f777b]">
-                          Secure payment with Stripe
+                          {serviceArea === "outside" ? "No payment is taken yet" : "Secure payment with Stripe"}
                         </p>
                       </div>
-                    </aside>
+                    </form>
                   </div>
                 </>
               )}
@@ -538,7 +723,7 @@ function ProfileForm(
         </label>
       ))}
       <p className="mb-6 text-xs leading-6 text-[#5f777b]">
-        Delivery addresses are collected securely for each order at checkout.
+        Delivery addresses are collected before checkout so the correct shipping fee can be calculated.
       </p>
       <button disabled={busy} className={buttonClass}>
         {busy ? "Saving…" : "Save profile"}
@@ -589,15 +774,24 @@ function OrderList(
               <span className="rounded-full bg-[#fed7aa]/60 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider">
                 {order.payment_status === "paid"
                   ? order.fulfillment_status
+                  : order.payment_status === "quote_required"
+                  ? "Shipping quote required"
                   : order.payment_status === "pending"
                   ? "Awaiting payment"
                   : order.payment_status}
               </span>
-              <p className="mt-3 font-semibold">
-                {money(order.total_cents)} CAD
-              </p>
+              <p className="mt-3 font-semibold">{order.payment_status === "quote_required" ? "Custom total pending" : `${money(order.total_cents)} CAD`}</p>
             </div>
           </div>
+          <div className="mb-5 space-y-1 text-xs text-[#5f777b]">
+            <div className="flex justify-between"><span>Drinks subtotal</span><span>{money(order.subtotal_cents ?? order.total_cents)}</span></div>
+            <div className="flex justify-between"><span>Shipping</span><span>{order.shipping_fee_cents === null ? "Custom quote pending" : money(order.shipping_fee_cents)}</span></div>
+          </div>
+          {order.payment_status === "quote_required" && (
+            <p className="rounded-xl bg-[#ffedd5] p-4 text-xs leading-6 text-[#9a3412]">
+              We’re preparing a custom delivery quote. Your total and secure Stripe payment link will be emailed to you.
+            </p>
+          )}
           <div className="my-5 border-y border-[#0891b2]/10 py-4 text-xs leading-7">
             {order.items.map((item) => (
               <div key={item.product_id} className="flex justify-between gap-3">

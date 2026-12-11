@@ -18,14 +18,33 @@ export interface OrderItem {
   cans_per_case: number;
   is_placeholder: boolean;
 }
+export interface ShippingDetails {
+  name: string;
+  address: {
+    line1: string;
+    line2: string;
+    city: string;
+    state: string;
+    postal_code: string;
+    country: "CA";
+  };
+}
 export interface Order {
   id: string;
   checkout_key: string;
   items: OrderItem[];
   cases: number;
+  subtotal_cents: number;
+  shipping_fee_cents: number | null;
+  shipping_zone: "toronto" | "gta" | "custom" | "legacy";
   total_cents: number;
   currency: "cad";
-  payment_status: "pending" | "paid" | "expired" | "refunded";
+  payment_status:
+    | "quote_required"
+    | "pending"
+    | "paid"
+    | "expired"
+    | "refunded";
   fulfillment_status: "received" | "processing" | "shipped" | "delivered";
   tracking_number: string;
   tracking_url: string;
@@ -36,17 +55,7 @@ export interface Order {
   stripe_invoice_id: string | null;
   hosted_invoice_url: string | null;
   invoice_pdf_url: string | null;
-  shipping_details: {
-    name?: string;
-    address?: {
-      line1?: string;
-      line2?: string;
-      city?: string;
-      state?: string;
-      postal_code?: string;
-      country?: string;
-    };
-  } | null;
+  shipping_details: ShippingDetails | null;
   customers?: { email: string };
 }
 export interface Profile {

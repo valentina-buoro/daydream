@@ -16,6 +16,8 @@ type PaidOrder = {
   user_id: string;
   items: OrderItem[];
   cases: number;
+  subtotal_cents: number;
+  shipping_fee_cents: number | null;
   total_cents: number;
   paid_at: string;
   stripe_payment_intent_id: string | null;
@@ -130,9 +132,13 @@ function invoiceEmail(
     '<th style="padding:10px;text-align:right">Per case</th>' +
     '<th style="padding:10px;text-align:right">Amount</th></tr></thead><tbody>' +
     rows.map((row) => row.html).join("") +
-    '</tbody><tfoot><tr><td colspan="3" style="padding:14px;text-align:right"><strong>Total CAD</strong></td>' +
-    '<td style="padding:14px;text-align:right"><strong>' +
-    money(order.total_cents) + "</strong></td></tr></tfoot></table>" +
+    '</tbody><tfoot><tr><td colspan="3" style="padding:10px;text-align:right">Drinks subtotal</td>' +
+    '<td style="padding:10px;text-align:right">' + money(order.subtotal_cents) +
+    '</td></tr><tr><td colspan="3" style="padding:10px;text-align:right">Shipping</td>' +
+    '<td style="padding:10px;text-align:right">' + money(order.shipping_fee_cents || 0) +
+    '</td></tr><tr><td colspan="3" style="padding:14px;text-align:right"><strong>Total CAD</strong></td>' +
+    '<td style="padding:14px;text-align:right"><strong>' + money(order.total_cents) +
+    "</strong></td></tr></tfoot></table>" +
     "<p><strong>Payment reference:</strong> " +
     escapeHtml(order.stripe_payment_intent_id || "Stripe Checkout") +
     "</p>" + hostedLink + pdfLink + "</div>";
@@ -146,6 +152,8 @@ function invoiceEmail(
     "Ship to: " + (order.shipping_details?.name || "") + ", " +
     addressText(order),
     ...rows.map((row) => row.text),
+    "Drinks subtotal: " + money(order.subtotal_cents),
+    "Shipping: " + money(order.shipping_fee_cents || 0),
     "Total CAD: " + money(order.total_cents),
     "Payment reference: " +
     (order.stripe_payment_intent_id || "Stripe Checkout"),

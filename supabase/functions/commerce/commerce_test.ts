@@ -17,6 +17,7 @@ Deno.test("commerce authorizes customers and freezes server-side prices for chec
   let eligible = true;
   let admin = false;
   let stripeBody = new URLSearchParams();
+  let stripeCalls = 0;
   let fulfillmentPaidOnly = false;
   let reserved = false;
   globalThis.fetch = async (input, init) => {
@@ -46,8 +47,14 @@ Deno.test("commerce authorizes customers and freezes server-side prices for chec
       ) return json({ message: "Minimum order is 10 cases" }, 400);
       return json({
         id: orderId,
+        user_id: "customer",
         checkout_origin: "https://app.example.com",
-        payment_status: "pending",
+        payment_status: body.customer_shipping.address.city === "Ottawa"
+          ? "quote_required"
+          : "pending",
+        shipping_fee_cents: body.customer_shipping.address.city === "Ottawa"
+          ? null
+          : 2000,
         items: [{
           product_id: product,
           name: "Drink",
@@ -59,6 +66,7 @@ Deno.test("commerce authorizes customers and freezes server-side prices for chec
       });
     }
     if (url.includes("api.stripe.com")) {
+      stripeCalls += 1;
       stripeBody = new URLSearchParams(String(init?.body));
       return json({
         id: "cs_test",
@@ -85,6 +93,17 @@ Deno.test("commerce authorizes customers and freezes server-side prices for chec
     action: "checkout",
     request_key: orderId,
     cart: [{ product_id: product, quantity: 10 }],
+    shipping: {
+      name: "Test Customer",
+      address: {
+        line1: "1 Test Street",
+        line2: "",
+        city: "Toronto",
+        state: "ON",
+        postal_code: "M5V 2T6",
+        country: "CA",
+      },
+    },
     total_cents: 1,
   };
   try {
@@ -105,6 +124,24 @@ Deno.test("commerce authorizes customers and freezes server-side prices for chec
       );
       assert(!stripeBody.has("mode"));
     });
+    await t.step("incomplete shipping addresses are rejected", async () => {
+      assert((await handleCommerce(request({ ...cart, shipping: null }))).status === 400);
+    });
+    await t.step("outside-GTA orders request a quote without opening Stripe", async () => {
+      const callsBefore = stripeCalls;
+      const response = await handleCommerce(request({
+        ...cart,
+        request_key: "00000000-0000-0000-0000-000000000021",
+        shipping: {
+          ...cart.shipping,
+          address: { ...cart.shipping.address, city: "Ottawa" },
+        },
+      }));
+      const result = await response.json();
+      assert(response.status === 200);
+      assert(result.quote_required === true);
+      assert(stripeCalls === callsBefore);
+    });
     await t.step(
       "Stripe receives catalog price and fixed return URLs",
       async () => {
@@ -114,6 +151,9 @@ Deno.test("commerce authorizes customers and freezes server-side prices for chec
           stripeBody.get("line_items[0][price_data][unit_amount]") === "3600",
         );
         assert(stripeBody.get("line_items[0][quantity]") === "10");
+        assert(
+          stripeBody.get("line_items[1][price_data][unit_amount]") === "2000",
+        );
         assert(stripeBody.get("invoice_creation[enabled]") === "true");
         assert(
           stripeBody.get("success_url") ===
