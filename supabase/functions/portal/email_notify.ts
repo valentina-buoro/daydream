@@ -44,11 +44,34 @@ async function sendPasswordLink(email: string, actionLink: string) {
     headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       from: env("EMAIL_FROM"), to: [email], subject: "Create your Daydream password",
-      html: `<h2>Welcome to Daydream</h2><p>Use this single-use link to verify your approved email and create or reset your password.</p><p><a href="${escape(actionLink)}">Create my password</a></p><p>If you did not request this, you can ignore this email.</p>`,
+      html: `<h2>Welcome to Daydream</h2><p>Congratulations! You have been approved for our wholesale portal and can place your first order now</p><p>Use this single-use link to verify your approved email and create or reset your password.</p><p><a href="${escape(actionLink)}">Create my password</a></p><p>If you did not request this, you can ignore this email.</p>`,
       text: `Create or reset your Daydream password: ${actionLink}\nIf you did not request this, you can ignore this email.`,
     }),
   });
   if (!response.ok) throw new Error(`Password email delivery failed (${response.status})`);
+}
+/** Notifies an applicant after an administrator records a denial. */
+async function sendDenialEmail(email: string) {
+  const message =
+    "Unfortunately, you have not been approved for a wholesale portal. For further information as to why, feel free to reach out to hi@drinkdaydream.com and our team will let you know how you can qualify!";
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env("RESEND_API_KEY")}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: env("EMAIL_FROM"),
+      to: [email],
+      subject: "Your Daydream wholesale portal application",
+      html:
+        `<h2>Your Daydream application</h2><p>${escape(message)}</p><p><a href="mailto:hi@drinkdaydream.com">hi@drinkdaydream.com</a></p>`,
+      text: message,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Denial email delivery failed (${response.status})`);
+  }
 }
 /** Handles public requests and authenticated admin actions. Authorization always runs on the server. */
 export async function handleRequest(req: Request): Promise<Response> {
@@ -183,7 +206,7 @@ export async function handleRequest(req: Request): Promise<Response> {
     if (error) throw error;
     if (r.status !== "pending") return respond({ ok: true, status: r.status });
     if (payload.status === "denied") {
-      const { error } = await db
+      const { data: denied, error } = await db
         .from("customer_requests")
         .update({
           status: "denied",
@@ -196,7 +219,17 @@ export async function handleRequest(req: Request): Promise<Response> {
         .maybeSingle();
       if (error) throw error;
       // The conditional update prevents a stale denial from changing an approval.
-      return respond({ ok: true });
+      if (!denied) return respond({ ok: true, status: r.status });
+      let emailSent = false;
+      try {
+        await sendDenialEmail(r.email);
+        emailSent = true;
+      } catch {
+        console.error(
+          "Denied customer notification email failed; denial remains saved",
+        );
+      }
+      return respond({ ok: true, email_sent: emailSent });
     }
     // generateLink creates the Auth identity without sending email or confirming ownership.
     // Retrying with an existing unconfirmed identity remains safe; access is finalized separately below.

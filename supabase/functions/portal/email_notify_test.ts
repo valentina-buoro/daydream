@@ -22,6 +22,7 @@ Deno.test('portal request and authorization boundaries', async (t) => {
   let eligible = true;
   let generatedCount = 0;
   let passwordEmailCount = 0;
+  let denialEmailCount = 0;
   let redirectTo = '';
   const actionLink = 'https://project.example.com/auth/v1/verify?token=secret-test-token&type=signup';
   globalThis.fetch = async (input, init) => {
@@ -31,7 +32,7 @@ Deno.test('portal request and authorization boundaries', async (t) => {
     if (url.includes('/auth/v1/user')) return json({ id: 'admin-id', email: 'admin@example.com' });
     if (url.includes('/portal_admins')) return json(admin ? { user_id: 'admin-id' } : null);
     if (url.includes('/customer_requests') && method === 'POST') { created = true; return json({ ...JSON.parse(String(init?.body)), id: 'request-id' }); }
-    if (url.includes('/customer_requests') && method === 'PATCH') return new Response(null, { status: 204 });
+    if (url.includes('/customer_requests') && method === 'PATCH') return json({ id: 'request-id' });
     if (url.includes('/customer_requests')) return json({ ...submission, id: 'request-id', status: 'pending' });
     if (url.includes('api.resend.com')) {
       const body = JSON.parse(String(init?.body));
@@ -40,6 +41,12 @@ Deno.test('portal request and authorization boundaries', async (t) => {
         assert(body.text.includes(actionLink));
         passwordEmailCount++;
         sentAfterApproval = finalized;
+      }
+      if (body.subject === 'Your Daydream wholesale portal application') {
+        assert(body.to[0] === email);
+        assert(body.text.includes('Unfortunately, you have not been approved for a wholesale portal.'));
+        assert(body.text.includes('hi@drinkdaydream.com'));
+        denialEmailCount++;
       }
       return json({}, mailFails ? 500 : 200);
     }
@@ -115,6 +122,19 @@ Deno.test('portal request and authorization boundaries', async (t) => {
       mailFails = true;
       const response = await handleRequest(request({ action: 'decide', id: 'request-id', status: 'approved' }, 'admin-token'));
       assert(response.status === 200 && finalized);
+      assert((await response.json()).email_sent === false);
+    });
+    await t.step('denials email the customer after saving the decision', async () => {
+      mailFails = false;
+      const before = denialEmailCount;
+      const response = await handleRequest(request({ action: 'decide', id: 'request-id', status: 'denied' }, 'admin-token'));
+      assert(response.status === 200 && denialEmailCount === before + 1);
+      assert((await response.json()).email_sent === true);
+    });
+    await t.step('failed denial email keeps the denial saved', async () => {
+      mailFails = true;
+      const response = await handleRequest(request({ action: 'decide', id: 'request-id', status: 'denied' }, 'admin-token'));
+      assert(response.status === 200);
       assert((await response.json()).email_sent === false);
     });
   } finally { globalThis.fetch = originalFetch; }
