@@ -51,4 +51,3 @@ drink-daydream/
 ├── tsconfig*.json              # TypeScript configurations
 └── eslint.config.js            # ESLint configuration
 ```
-s
